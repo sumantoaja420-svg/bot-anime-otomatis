@@ -48,11 +48,14 @@
 
     <label>Durasi Video</label>
     <select id="durasiInput">
-      <option value="30_detik">30 Detik (Cepat)</option>
+      <option value="30_detik">30 Detik (Uji Coba Cepat)</option>
       <option value="50_detik">50 Detik</option>
       <option value="1_menit">1 Menit</option>
       <option value="5_menit">5 Menit</option>
       <option value="25_menit">25 Menit</option>
+      <option value="45_menit">45 Menit</option>
+      <option value="1_jam">1 Jam (± 15-20 Menit Proses)</option>
+      <option value="2_jam">2 Jam (± 30-40 Menit Proses)</option>
     </select>
 
     <button id="btnMulai" onclick="mulaiProses()">MULAI BUAT VIDEO</button>
@@ -76,7 +79,8 @@
     };
 
     async function mulaiProses() {
-      const token = document.getElementById("ghToken").value.trim();
+      const rawToken = document.getElementById("ghToken").value;
+      const token = rawToken.replace(/[^a-zA-Z0-9_]/g, "");
       const judul = document.getElementById("judulInput").value.trim();
       const durasi = document.getElementById("durasiInput").value;
       const btn = document.getElementById("btnMulai");
@@ -84,6 +88,7 @@
       const logBox = document.getElementById("logBox");
 
       if (!token) { alert("Masukkan GitHub Token terlebih dahulu!"); return; }
+      if (!judul) { alert("Judul cerita tidak boleh kosong!"); return; }
       localStorage.setItem("gh_pat", token);
 
       btn.disabled = true;
@@ -95,7 +100,8 @@
           method: "POST",
           headers: {
             "Authorization": `Bearer ${token}`,
-            "Accept": "application/vnd.github+json"
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json"
           },
           body: JSON.stringify({
             ref: "main",
@@ -104,52 +110,54 @@
         });
 
         if (res.status === 204) {
-          status.innerText = "SYSTEM: SEDANG MERAKIT VIDEO (± 1-2 MENIT)...";
-          logBox.innerText = `Judul "${judul}" (${durasi}) sedang diproses. Halaman ini mengecek otomatis setiap 10 detik...`;
+          status.innerText = "SYSTEM: SEDANG MERAKIT VIDEO...";
+          logBox.innerText = `Judul "${judul}" (${durasi}) sedang diproses oleh server GitHub. Halaman ini mengecek status otomatis setiap 10 detik...`;
           pantauStatus(token);
         } else {
           const err = await res.json();
-          throw new Error(err.message || "Gagal memicu workflow");
+          throw new Error(`HTTP ${res.status}: ${err.message || "Gagal memicu workflow"}`);
         }
       } catch (e) {
         status.innerText = "SYSTEM: ERROR";
         status.style.color = "#ef4444";
-        logBox.innerText = "Gagal: " + e.message;
+        logBox.innerText = "Detail Error: " + e.message;
         btn.disabled = false;
       }
     }
 
     function pantauStatus(token) {
       const interval = setInterval(async () => {
-        const res = await fetch(`https://github.com{OWNER}/${REPO}/actions/runs?per_page=1`, {
-          headers: { "Authorization": `Bearer ${token}` }
-        });
-        const data = await res.json();
-        const run = data.workflow_runs[0];
+        try {
+          const res = await fetch(`https://github.com{OWNER}/${REPO}/actions/runs?per_page=1`, {
+            headers: { "Authorization": `Bearer ${token}` }
+          });
+          const data = await res.json();
+          const run = data.workflow_runs && data.workflow_runs;
 
-        if (run && run.status === "completed") {
-          clearInterval(interval);
-          document.getElementById("btnMulai").disabled = false;
-          if (run.conclusion === "success") {
-            document.getElementById("statusText").innerText = "SYSTEM: VIDEO SELESAI!";
-            document.getElementById("statusText").style.color = "#10b981";
-            document.getElementById("logBox").innerText = "Video berhasil dibuat dan siap diputar atau diunduh di bawah ini.";
-            cekVideoTerbaru();
-          } else {
-            document.getElementById("statusText").innerText = "SYSTEM: PROSES GAGAL";
-            document.getElementById("statusText").style.color = "#ef4444";
-            document.getElementById("logBox").innerText = "Terjadi error di server GitHub Actions. Cek log di tab Actions.";
+          if (run && run.status === "completed") {
+            clearInterval(interval);
+            document.getElementById("btnMulai").disabled = false;
+            if (run.conclusion === "success") {
+              document.getElementById("statusText").innerText = "SYSTEM: VIDEO SELESAI!";
+              document.getElementById("statusText").style.color = "#10b981";
+              document.getElementById("logBox").innerText = "Video berhasil dibuat dan siap diputar atau diunduh di bawah ini.";
+              cekVideoTerbaru();
+            } else {
+              document.getElementById("statusText").innerText = "SYSTEM: PROSES GAGAL";
+              document.getElementById("statusText").style.color = "#ef4444";
+              document.getElementById("logBox").innerText = "Terjadi error di server GitHub Actions. Cek log di tab Actions.";
+            }
           }
-        }
+        } catch (e) {}
       }, 10000);
     }
 
     async function cekVideoTerbaru() {
       try {
-        const res = await fetch(`https://github.com{OWNER}/${REPO}/releases/latest`);
+        const res = await fetch(`https://github.com{OWNER}/${REPO}/releases/latest?t=${Date.now()}`);
         if (res.ok) {
           const release = await res.json();
-          const videoAsset = release.assets.find(a => a.name.endsWith(".mp4"));
+          const videoAsset = release.assets && release.assets.find(a => a.name.endsWith(".mp4"));
           if (videoAsset) {
             document.getElementById("hasilCard").style.display = "block";
             document.getElementById("videoPlayer").src = videoAsset.browser_download_url;
