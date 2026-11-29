@@ -1,31 +1,20 @@
 name: Bot Konten Anime Otomatis
-
 on:
   workflow_dispatch:
     inputs:
-      judul_cerita:
-        description: 'Masukkan Judul Cerita Anime'
+      judul:
+        description: 'Judul Cerita'
         required: true
-      durasi_video:
-        description: 'Pilih Target Durasi Video'
+      durasi:
+        description: 'Durasi Video'
         required: true
-        default: '30_detik'
-        type: choice
-        options:
-          - 30_detik
-          - 50_detik
-          - 1_menit
-          - 5_menit
-          - 25_menit
-          - 45_menit
-          - 1_jam
-          - 2_jam
+
+permissions:
+  contents: write
 
 jobs:
   produksi-video:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
-
     steps:
       - name: Ambil Kode Repositori
         uses: actions/checkout@v4
@@ -36,21 +25,22 @@ jobs:
           python-version: '3.10'
 
       - name: Instal FFmpeg
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Instal Pustaka Python
-        run: |
-          pip install --upgrade pip
-          pip install -r requirements.txt
+        run: pip install google-genai edge-tts requests
 
-      - name: Jalankan Bot Super Cepat
+      - name: Jalankan Generator Video
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          JUDUL_INPUT: ${{ github.event.inputs.judul_cerita }}
-          DURASI_INPUT: ${{ github.event.inputs.durasi_video }}
-        run: |
-          python bot_anime.py
+          JUDUL_INPUT: ${{ github.event.inputs.judul }}
+          DURASI_INPUT: ${{ github.event.inputs.durasi }}
+        run: python bot_anime.py
+
+      - name: Publikasikan Video ke Web
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-video
+          name: Hasil Video Anime Terbaru
+          files: hasil_anime_final.mp4
+          make_latest: true
