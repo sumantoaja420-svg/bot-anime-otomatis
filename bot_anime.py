@@ -15,7 +15,7 @@ JUDUL_CERITA = (os.environ.get("JUDUL_INPUT") or "Kebangkitan Pendekar Pedang Ba
 DURASI_PILIHAN = (os.environ.get("DURASI_INPUT") or "30_detik").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY)
-MODEL_GEMINI = "gemini-3.5-flash-lite"
+MODEL_GEMINI = "gemini-2.5-flash"
 
 SETTING_DURASI = {
     "30_detik": {"bab": 1, "adegan": 4, "kata": "65-80 kata"},
@@ -89,17 +89,17 @@ def unduh_satu_gambar(args):
     prompt_gambar, karakter_tetap, nama_file = args
     prompt_lengkap = f"{karakter_tetap}, {prompt_gambar}, high quality anime key visual, vertical 9:16, no text, no watermark"
     encoded = urllib.parse.quote(prompt_lengkap)
-    url = "https://pollinations.ai" + encoded + "?width=720&height=1280&nologo=true&model=turbo"
+    url = f"https://pollinations.ai{encoded}?width=720&height=1280&nologo=true&model=turbo"
     
     for _ in range(3):
         try:
-            r = requests.get(url, timeout=20)
+            r = requests.get(url, timeout=30)
             if r.status_code == 200 and len(r.content) > 5000:
                 with open(nama_file, "wb") as f:
                     f.write(r.content)
                 return
         except Exception:
-            pass
+            time.sleep(2)
             
     subprocess.run(
         ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=720x1280:d=1", "-frames:v", "1", nama_file],
@@ -115,7 +115,7 @@ async def buat_suara(teks, tipe_suara, nama_file):
 def rakit_klip_cepat(gambar, audio, output_mp4):
     cmd = [
         "ffmpeg", "-y", "-loop", "1", "-i", gambar, "-i", audio,
-        "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
+        "-vf", "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,format=yuv420p",
         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
         "-c:a", "aac", "-b:a", "128k", "-shortest", output_mp4
     ]
@@ -174,7 +174,11 @@ async def proses_utama():
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL
     )
-    print("Selesai merakit hasil_anime_final.mp4!")
+    
+    if os.path.exists(output_final):
+        print(f"SUKSES! Video tersimpan: {output_final} ({os.path.getsize(output_final)} bytes)")
+    else:
+        raise RuntimeError("Gagal membuat hasil_anime_final.mp4!")
 
 if __name__ == "__main__":
     asyncio.run(proses_utama())
