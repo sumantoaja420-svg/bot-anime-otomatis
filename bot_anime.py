@@ -7,16 +7,20 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 import edge_tts
 from google import genai
+from google.genai import types
 
+# Mengambil Secrets dari GitHub Actions
 GEMINI_API_KEY = "".join((os.environ.get("GEMINI_API_KEY") or "").split())
 TELEGRAM_TOKEN = "".join((os.environ.get("TELEGRAM_TOKEN") or "").split())
 TELEGRAM_CHAT_ID = "".join((os.environ.get("TELEGRAM_CHAT_ID") or "").split())
 
+# Input Judul & Durasi (Default jika kosong)
 JUDUL_CERITA = (os.environ.get("JUDUL_INPUT") or "Kebangkitan di usia 18 tahun dengan kekuatan tukang sapu yang menghapus para dewa").strip()
 DURASI_PILIHAN = (os.environ.get("DURASI_INPUT") or "30_detik").strip()
 
+# Inisialisasi Klien Gemini dengan model terbaru yang aktif
 client = genai.Client(api_key=GEMINI_API_KEY)
-MODEL_GEMINI = "gemini-3.0-flash"
+MODEL_GEMINI = "gemini-3.5-flash-lite"
 
 SETTING_DURASI = {
     "30_detik": {"bab": 1, "adegan": 4, "kata": "65-80 kata"},
@@ -37,16 +41,27 @@ PROFIL_SUARA = {
     "sistem_dewa": {"voice": "id-ID-GadisNeural", "rate": "+16%", "pitch": "-6Hz"}
 }
 
-BASE_TG = "https://" + "api.telegram.org" + "/bot" + TELEGRAM_TOKEN
+BASE_TG = f"https://telegram.org{TELEGRAM_TOKEN}"
 
 def kirim_pesan_telegram(teks):
-    url = BASE_TG + "/sendMessage"
-    requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": teks})
+    url = f"{BASE_TG}/sendMessage"
+    try:
+        requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": teks}, timeout=15)
+    except Exception as e:
+        print(f"Gagal mengirim pesan Telegram: {e}")
 
 def kirim_video_telegram(file_path, caption):
-    url = BASE_TG + "/sendVideo"
-    with open(file_path, "rb") as video_file:
-        requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption}, files={"video": video_file})
+    url = f"{BASE_TG}/sendVideo"
+    try:
+        with open(file_path, "rb") as video_file:
+            requests.post(
+                url,
+                data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption},
+                files={"video": video_file},
+                timeout=120
+            )
+    except Exception as e:
+        print(f"Gagal mengirim video Telegram: {e}")
 
 def buat_konsep_utama(judul, total_bab):
     print("1. Merancang konsep karakter & alur cerita...")
@@ -54,14 +69,18 @@ def buat_konsep_utama(judul, total_bab):
     Kamu adalah penulis utama cerita anime/donghua.
     Buat konsep cerita ORISINAL berdasarkan judul: "{judul}" yang dibagi menjadi {total_bab} bab.
     Dilarang meniru nama karakter/anime yang sudah ada.
-    Keluarkan HANYA JSON murni tanpa markdown:
+    Keluarkan HANYA JSON valid dengan struktur:
     {{
       "deskripsi_karakter_tetap": "deskripsi fisik detail tokoh utama dalam bahasa Inggris (warna rambut, mata, pakaian) agar konsisten",
       "sinopsis_keseluruhan": "ringkasan alur dari awal sampai akhir cerita dalam bahasa Indonesia"
     }}
     """
-    res = client.models.generate_content(model=MODEL_GEMINI, contents=prompt)
-    return json.loads(res.text.replace("```json", "").replace("```", "").strip())
+    res = client.models.generate_content(
+        model=MODEL_GEMINI,
+        contents=prompt,
+        config=types.GenerateContentConfig(response_mime_type="application/json")
+    )
+    return json.loads(res.text)
 
 def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya, jml_adegan, target_kata):
     print(f"2. Menulis naskah Bab {nomor_bab}/{total_bab}...")
@@ -73,7 +92,7 @@ def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya,
     Tugas: Tulis naskah untuk BAB {nomor_bab} dari {total_bab} (total {target_kata} bahasa Indonesia, dibagi menjadi tepat {jml_adegan} adegan).
     Gunakan bahasa Indonesia yang dramatis, seru, dan natural gaya recap anime.
     Tentukan "tipe_suara" tiap adegan dari: "narator", "tokoh_pria", "tokoh_wanita", "musuh", atau "sistem_dewa".
-    Keluarkan HANYA JSON murni tanpa markdown:
+    Keluarkan HANYA JSON valid dengan struktur:
     {{
       "ringkasan_bab_ini": "ringkasan 2 kalimat kejadian di bab ini untuk menyambung ke bab berikutnya",
       "adegan": [
@@ -85,24 +104,36 @@ def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya,
       ]
     }}
     """
-    res = client.models.generate_content(model=MODEL_GEMINI, contents=prompt)
-    return json.loads(res.text.replace("```json", "").replace("```", "").strip())
+    res = client.models.generate_content(
+        model=MODEL_GEMINI,
+        contents=prompt,
+        config=types.GenerateContentConfig(response_mime_type="application/json")
+    )
+    return json.loads(res.text)
 
 def unduh_satu_gambar(args):
     prompt_gambar, karakter_tetap, nama_file = args
     prompt_lengkap = f"{karakter_tetap}, {prompt_gambar}, high quality anime key visual, vertical 9:16, no text, no watermark"
     encoded = urllib.parse.quote(prompt_lengkap)
-    url = "https://" + "image.pollinations.ai" + "/prompt/" + encoded + "?width=720&height=1280&nologo=true&model=turbo"
+    url = f"https://pollinations.ai{encoded}?width=720&height=1280&nologo=true&model=turbo"
+    
     for _ in range(3):
         try:
-            r = requests.get(url, timeout=15)
-            if r.status_code == 200 and len(r.content) > 1500:
+            r = requests.get(url, timeout=20)
+            # Memastikan gambar bukan file error kecil
+            if r.status_code == 200 and len(r.content) > 5000:
                 with open(nama_file, "wb") as f:
                     f.write(r.content)
                 return
         except Exception:
             pass
-    subprocess.run(["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=720x1280:d=1", "-frames:v", "1", nama_file], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            
+    # Fallback layar hitam jika gagal mengunduh gambar
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=720x1280:d=1", "-frames:v", "1", nama_file],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL
+    )
 
 async def buat_suara(teks, tipe_suara, nama_file):
     profil = PROFIL_SUARA.get(tipe_suara, PROFIL_SUARA["narator"])
@@ -125,7 +156,7 @@ async def proses_utama():
     jml_adegan = cfg["adegan"]
     target_kata = cfg["kata"]
 
-    kirim_pesan_telegram(f"⚡ Memulai proses cepat ({DURASI_PILIHAN}): {JUDUL_CERITA}")
+    kirim_pesan_telegram(f"⚡ Memulai proses ({DURASI_PILIHAN}): {JUDUL_CERITA}")
 
     konsep = buat_konsep_utama(JUDUL_CERITA, total_bab)
     karakter = konsep["deskripsi_karakter_tetap"]
@@ -168,10 +199,11 @@ async def proses_utama():
             f.write(f"file '{os.path.abspath(klip)}'\n")
 
     output_final = "hasil_anime_final.mp4"
-    subprocess.run([
-        "ffmpeg", "-y", "-f", "concat", "-safe", "0",
-        "-i", "temp/daftar.txt", "-c", "copy", output_final
-    ])
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", "temp/daftar.txt", "-c", "copy", output_final],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL
+    )
 
     ukuran_mb = os.path.getsize(output_final) / (1024 * 1024)
     print(f"Selesai! Ukuran video: {ukuran_mb:.2f} MB")
@@ -179,14 +211,15 @@ async def proses_utama():
     if ukuran_mb < 48:
         kirim_video_telegram(output_final, f"🎬 Video Anime Selesai ({DURASI_PILIHAN}): {JUDUL_CERITA}")
     else:
-        url_srv = "https://" + "api.gofile.io" + "/servers"
-        server_res = requests.get(url_srv).json()
-        server_name = server_res["data"]["servers"]["name"]
-        url_up = "https://" + server_name + ".gofile.io/contents/uploadfile"
-        with open(output_final, "rb") as f_up:
-            upload_res = requests.post(url_up, files={"file": f_up}).json()
-        link_download = upload_res["data"]["downloadPage"]
-        kirim_pesan_telegram(f"✅ Video Panjang Selesai ({DURASI_PILIHAN} | {ukuran_mb:.1f} MB)!\n\nJudul: {JUDUL_CERITA}\n📥 Link Download:\n{link_download}")
+        print("Ukuran melebihi 48 MB, mengunggah ke Catbox.moe...")
+        url_upload = "https://catbox.moe"
+        with open(output_final, "rb") as f:
+            res_upload = requests.post(url_upload, data={"reqtype": "fileupload"}, files={"fileToUpload": f}, timeout=300)
+        if res_upload.status_code == 200:
+            link_video = res_upload.text.strip()
+            kirim_pesan_telegram(f"🎬 Video Anime Selesai ({ukuran_mb:.1f} MB):\n{JUDUL_CERITA}\n\nUnduh di sini: {link_video}")
+        else:
+            kirim_pesan_telegram("⚠️ Video selesai dibuat, tetapi gagal diunggah karena ukuran melebihi batas Telegram (50 MB).")
 
 if __name__ == "__main__":
     asyncio.run(proses_utama())
