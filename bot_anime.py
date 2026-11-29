@@ -1,5 +1,6 @@
 import os
 import json
+import time
 import asyncio
 import subprocess
 import urllib.parse
@@ -9,16 +10,21 @@ import edge_tts
 from google import genai
 from google.genai import types
 
-# Mengambil Secrets dari GitHub Actions
+# Mengambil & membersihkan Secrets dari GitHub Actions
 GEMINI_API_KEY = "".join((os.environ.get("GEMINI_API_KEY") or "").split())
-TELEGRAM_TOKEN = "".join((os.environ.get("TELEGRAM_TOKEN") or "").split())
+
+raw_tg_token = "".join((os.environ.get("TELEGRAM_TOKEN") or "").split())
+# Menghapus awalan URL atau kata 'bot' jika user tidak sengaja memasukkannya ke Secrets
+TELEGRAM_TOKEN = raw_tg_token.replace("https://telegram.org", "").replace("http://telegram.org", "")
+if TELEGRAM_TOKEN.startswith("bot"):
+    TELEGRAM_TOKEN = TELEGRAM_TOKEN[3:]
+
 TELEGRAM_CHAT_ID = "".join((os.environ.get("TELEGRAM_CHAT_ID") or "").split())
 
-# Input Judul & Durasi (Default jika kosong)
+# Input Judul & Durasi
 JUDUL_CERITA = (os.environ.get("JUDUL_INPUT") or "Kebangkitan di usia 18 tahun dengan kekuatan tukang sapu yang menghapus para dewa").strip()
 DURASI_PILIHAN = (os.environ.get("DURASI_INPUT") or "30_detik").strip()
 
-# Inisialisasi Klien Gemini dengan model terbaru yang aktif
 client = genai.Client(api_key=GEMINI_API_KEY)
 MODEL_GEMINI = "gemini-3.5-flash-lite"
 
@@ -46,7 +52,9 @@ BASE_TG = f"https://telegram.org{TELEGRAM_TOKEN}"
 def kirim_pesan_telegram(teks):
     url = f"{BASE_TG}/sendMessage"
     try:
-        requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": teks}, timeout=15)
+        r = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": teks}, timeout=15)
+        if r.status_code != 200:
+            print(f"Peringatan Telegram ({r.status_code}): {r.text}")
     except Exception as e:
         print(f"Gagal mengirim pesan Telegram: {e}")
 
@@ -54,14 +62,34 @@ def kirim_video_telegram(file_path, caption):
     url = f"{BASE_TG}/sendVideo"
     try:
         with open(file_path, "rb") as video_file:
-            requests.post(
+            r = requests.post(
                 url,
                 data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption},
                 files={"video": video_file},
                 timeout=120
             )
+            if r.status_code != 200:
+                print(f"Peringatan kirim video ({r.status_code}): {r.text}")
     except Exception as e:
         print(f"Gagal mengirim video Telegram: {e}")
+
+def panggil_gemini_aman(prompt, maks_coba=5):
+    for percobaan in range(1, maks_coba + 1):
+        try:
+            res = client.models.generate_content(
+                model=MODEL_GEMINI,
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json")
+            )
+            return json.loads(res.text)
+        except Exception as e:
+            print(f"⚠️ Server Gemini sibuk/error (percobaan {percobaan}/{maks_coba}): {e}")
+            if percobaan < maks_coba:
+                jeda = percobaan * 5
+                print(f"Menunggu {jeda} detik sebelum mencoba lagi...")
+                time.sleep(jeda)
+            else:
+                raise e
 
 def buat_konsep_utama(judul, total_bab):
     print("1. Merancang konsep karakter & alur cerita...")
@@ -75,12 +103,7 @@ def buat_konsep_utama(judul, total_bab):
       "sinopsis_keseluruhan": "ringkasan alur dari awal sampai akhir cerita dalam bahasa Indonesia"
     }}
     """
-    res = client.models.generate_content(
-        model=MODEL_GEMINI,
-        contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json")
-    )
-    return json.loads(res.text)
+    return panggil_gemini_aman(prompt)
 
 def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya, jml_adegan, target_kata):
     print(f"2. Menulis naskah Bab {nomor_bab}/{total_bab}...")
@@ -104,12 +127,7 @@ def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya,
       ]
     }}
     """
-    res = client.models.generate_content(
-        model=MODEL_GEMINI,
-        contents=prompt,
-        config=types.GenerateContentConfig(response_mime_type="application/json")
-    )
-    return json.loads(res.text)
+    return panggil_gemini_aman(prompt)
 
 def unduh_satu_gambar(args):
     prompt_gambar, karakter_tetap, nama_file = args
@@ -120,7 +138,6 @@ def unduh_satu_gambar(args):
     for _ in range(3):
         try:
             r = requests.get(url, timeout=20)
-            # Memastikan gambar bukan file error kecil
             if r.status_code == 200 and len(r.content) > 5000:
                 with open(nama_file, "wb") as f:
                     f.write(r.content)
@@ -128,7 +145,6 @@ def unduh_satu_gambar(args):
         except Exception:
             pass
             
-    # Fallback layar hitam jika gagal mengunduh gambar
     subprocess.run(
         ["ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=720x1280:d=1", "-frames:v", "1", nama_file],
         stdout=subprocess.DEVNULL,
@@ -215,11 +231,3 @@ async def proses_utama():
         url_upload = "https://catbox.moe"
         with open(output_final, "rb") as f:
             res_upload = requests.post(url_upload, data={"reqtype": "fileupload"}, files={"fileToUpload": f}, timeout=300)
-        if res_upload.status_code == 200:
-            link_video = res_upload.text.strip()
-            kirim_pesan_telegram(f"🎬 Video Anime Selesai ({ukuran_mb:.1f} MB):\n{JUDUL_CERITA}\n\nUnduh di sini: {link_video}")
-        else:
-            kirim_pesan_telegram("⚠️ Video selesai dibuat, tetapi gagal diunggah karena ukuran melebihi batas Telegram (50 MB).")
-
-if __name__ == "__main__":
-    asyncio.run(proses_utama())
