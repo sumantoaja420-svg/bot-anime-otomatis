@@ -1,72 +1,3 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ANIME STUDIO GENERATOR</title>
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: #070d19; color: #e2e8f0; margin: 0; padding: 16px; }
-    .card { background: #0d1627; border: 1px solid #1e3a8a; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
-    h1 { color: #1d9bf0; font-size: 24px; margin: 0 0 4px 0; letter-spacing: 0.5px; }
-    .sub { color: #94a3b8; font-size: 12px; font-weight: 600; letter-spacing: 1px; margin: 0; }
-    h2 { color: #1d9bf0; font-size: 16px; margin: 0 0 12px 0; text-transform: uppercase; }
-    .status { color: #f59e0b; font-weight: bold; font-size: 13px; margin: 8px 0; }
-    .box-info { background: #09101d; border: 1px solid #1e293b; border-radius: 8px; padding: 12px; font-size: 13px; color: #cbd5e1; line-height: 1.5; }
-    label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 6px; margin-top: 12px; }
-    input, select { width: 100%; background: #162033; border: 1px solid #2d3b55; color: #fff; padding: 12px; border-radius: 8px; font-size: 14px; }
-    button { width: 100%; background: #0284c7; color: #fff; border: none; padding: 14px; border-radius: 8px; font-weight: bold; font-size: 14px; margin-top: 16px; cursor: pointer; letter-spacing: 0.5px; }
-    button:disabled { background: #334155; cursor: not-allowed; }
-    .btn-dl { display: block; text-align: center; background: #10b981; color: #fff; text-decoration: none; padding: 12px; border-radius: 8px; font-weight: bold; margin-top: 10px; }
-    video { width: 100%; border-radius: 8px; margin-top: 12px; background: #000; }
-  </style>
-</head>
-<body>
-
-  <div class="card">
-    <h1>ANIME STUDIO</h1>
-    <p class="sub">AUTO VIDEO GENERATOR • WEB EDITION</p>
-  </div>
-
-  <div class="card">
-    <h2>CONTROL CENTER</h2>
-    <p style="margin:0; font-size:14px;">Selamat datang di Anime Studio Panel.</p>
-    <div id="statusText" class="status">SYSTEM: READY FOR GENERATION</div>
-    <div class="box-info" id="logBox">
-      Masukkan GitHub Token Anda sekali saja (tersimpan otomatis di browser HP), tulis judul cerita, lalu tekan tombol mulai.
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>GENERATOR CONFIG</h2>
-    
-    <label>GitHub Personal Access Token (Classic - izin repo & workflow)</label>
-    <input type="password" id="ghToken" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx">
-
-    <label>Judul Cerita Anime</label>
-    <input type="text" id="judulInput" value="Kebangkitan Pendekar Pedang Bayangan">
-
-    <label>Durasi Video</label>
-    <select id="durasiInput">
-      <option value="30_detik">30 Detik (Uji Coba Cepat)</option>
-      <option value="50_detik">50 Detik</option>
-      <option value="1_menit">1 Menit</option>
-      <option value="5_menit">5 Menit</option>
-      <option value="25_menit">25 Menit</option>
-      <option value="45_menit">45 Menit</option>
-      <option value="1_jam">1 Jam (± 15-20 Menit Proses)</option>
-      <option value="2_jam">2 Jam (± 30-40 Menit Proses)</option>
-    </select>
-
-    <button id="btnMulai" onclick="mulaiProses()">MULAI BUAT VIDEO</button>
-  </div>
-
-  <div class="card" id="hasilCard" style="display:none;">
-    <h2>HASIL VIDEO TERBARU</h2>
-    <video id="videoPlayer" controls></video>
-    <a id="downloadLink" class="btn-dl" download="hasil_anime_final.mp4">UNDUH VIDEO MP4</a>
-  </div>
-
   <script>
     const OWNER = "sumantoaja420-svg";
     const REPO = "bot-anime-otomatis";
@@ -132,7 +63,7 @@
             headers: { "Authorization": `Bearer ${token}` }
           });
           const data = await res.json();
-          const run = data.workflow_runs && data.workflow_runs;
+          const run = data.workflow_runs && data.workflow_runs[0];
 
           if (run && run.status === "completed") {
             clearInterval(interval);
