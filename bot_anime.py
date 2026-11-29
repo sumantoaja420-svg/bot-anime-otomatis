@@ -16,6 +16,7 @@ JUDUL_CERITA = (os.environ.get("JUDUL_INPUT") or "Kebangkitan di usia 18 tahun d
 DURASI_PILIHAN = (os.environ.get("DURASI_INPUT") or "30_detik").strip()
 
 client = genai.Client(api_key=GEMINI_API_KEY)
+MODEL_GEMINI = "gemini-3.0-flash"
 
 SETTING_DURASI = {
     "30_detik": {"bab": 1, "adegan": 4, "kata": "65-80 kata"},
@@ -59,7 +60,7 @@ def buat_konsep_utama(judul, total_bab):
       "sinopsis_keseluruhan": "ringkasan alur dari awal sampai akhir cerita dalam bahasa Indonesia"
     }}
     """
-    res = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+    res = client.models.generate_content(model=MODEL_GEMINI, contents=prompt)
     return json.loads(res.text.replace("```json", "").replace("```", "").strip())
 
 def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya, jml_adegan, target_kata):
@@ -84,7 +85,7 @@ def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya,
       ]
     }}
     """
-    res = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+    res = client.models.generate_content(model=MODEL_GEMINI, contents=prompt)
     return json.loads(res.text.replace("```json", "").replace("```", "").strip())
 
 def unduh_satu_gambar(args):
