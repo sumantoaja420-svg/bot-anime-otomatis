@@ -10,18 +10,15 @@ import edge_tts
 from google import genai
 from google.genai import types
 
-# Mengambil & membersihkan Secrets dari GitHub Actions
 GEMINI_API_KEY = "".join((os.environ.get("GEMINI_API_KEY") or "").split())
 
 raw_tg_token = "".join((os.environ.get("TELEGRAM_TOKEN") or "").split())
-# Menghapus awalan URL atau kata 'bot' jika user tidak sengaja memasukkannya ke Secrets
 TELEGRAM_TOKEN = raw_tg_token.replace("https://telegram.org", "").replace("http://telegram.org", "")
 if TELEGRAM_TOKEN.startswith("bot"):
     TELEGRAM_TOKEN = TELEGRAM_TOKEN[3:]
 
 TELEGRAM_CHAT_ID = "".join((os.environ.get("TELEGRAM_CHAT_ID") or "").split())
 
-# Input Judul & Durasi
 JUDUL_CERITA = (os.environ.get("JUDUL_INPUT") or "Kebangkitan di usia 18 tahun dengan kekuatan tukang sapu yang menghapus para dewa").strip()
 DURASI_PILIHAN = (os.environ.get("DURASI_INPUT") or "30_detik").strip()
 
@@ -47,31 +44,16 @@ PROFIL_SUARA = {
     "sistem_dewa": {"voice": "id-ID-GadisNeural", "rate": "+16%", "pitch": "-6Hz"}
 }
 
-BASE_TG = f"https://telegram.org{TELEGRAM_TOKEN}"
+BASE_TG = "https://telegram.org" + TELEGRAM_TOKEN
 
 def kirim_pesan_telegram(teks):
-    url = f"{BASE_TG}/sendMessage"
+    url = BASE_TG + "/sendMessage"
     try:
         r = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": teks}, timeout=15)
         if r.status_code != 200:
             print(f"Peringatan Telegram ({r.status_code}): {r.text}")
     except Exception as e:
         print(f"Gagal mengirim pesan Telegram: {e}")
-
-def kirim_video_telegram(file_path, caption):
-    url = f"{BASE_TG}/sendVideo"
-    try:
-        with open(file_path, "rb") as video_file:
-            r = requests.post(
-                url,
-                data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption},
-                files={"video": video_file},
-                timeout=120
-            )
-            if r.status_code != 200:
-                print(f"Peringatan kirim video ({r.status_code}): {r.text}")
-    except Exception as e:
-        print(f"Gagal mengirim video Telegram: {e}")
 
 def panggil_gemini_aman(prompt, maks_coba=5):
     for percobaan in range(1, maks_coba + 1):
@@ -83,11 +65,9 @@ def panggil_gemini_aman(prompt, maks_coba=5):
             )
             return json.loads(res.text)
         except Exception as e:
-            print(f"⚠️ Server Gemini sibuk/error (percobaan {percobaan}/{maks_coba}): {e}")
+            print(f"Server Gemini sibuk/error (percobaan {percobaan}/{maks_coba}): {e}")
             if percobaan < maks_coba:
-                jeda = percobaan * 5
-                print(f"Menunggu {jeda} detik sebelum mencoba lagi...")
-                time.sleep(jeda)
+                time.sleep(percobaan * 5)
             else:
                 raise e
 
@@ -133,7 +113,7 @@ def unduh_satu_gambar(args):
     prompt_gambar, karakter_tetap, nama_file = args
     prompt_lengkap = f"{karakter_tetap}, {prompt_gambar}, high quality anime key visual, vertical 9:16, no text, no watermark"
     encoded = urllib.parse.quote(prompt_lengkap)
-    url = f"https://pollinations.ai{encoded}?width=720&height=1280&nologo=true&model=turbo"
+    url = "https://pollinations.ai" + encoded + "?width=720&height=1280&nologo=true&model=turbo"
     
     for _ in range(3):
         try:
@@ -221,13 +201,31 @@ async def proses_utama():
         stderr=subprocess.DEVNULL
     )
 
+    if not os.path.exists(output_final) or os.path.getsize(output_final) < 10000:
+        kirim_pesan_telegram("❌ Gagal merakit video final (file kosong atau rusak).")
+        return
+
     ukuran_mb = os.path.getsize(output_final) / (1024 * 1024)
     print(f"Selesai! Ukuran video: {ukuran_mb:.2f} MB")
 
     if ukuran_mb < 48:
-        kirim_video_telegram(output_final, f"🎬 Video Anime Selesai ({DURASI_PILIHAN}): {JUDUL_CERITA}")
+        url = BASE_TG + "/sendVideo"
+        with open(output_final, "rb") as video_file:
+            r = requests.post(
+                url,
+                data={"chat_id": TELEGRAM_CHAT_ID, "caption": f"🎬 Video Selesai ({DURASI_PILIHAN}): {JUDUL_CERITA}"},
+                files={"video": video_file},
+                timeout=180
+            )
+        if r.status_code != 200:
+            kirim_pesan_telegram(f"⚠️ Gagal kirim video ke Telegram: {r.text}")
     else:
-        print("Ukuran melebihi 48 MB, mengunggah ke Catbox.moe...")
         url_upload = "https://catbox.moe"
         with open(output_final, "rb") as f:
             res_upload = requests.post(url_upload, data={"reqtype": "fileupload"}, files={"fileToUpload": f}, timeout=300)
+        if res_upload.status_code == 200:
+            link_video = res_upload.text.strip()
+            kirim_pesan_telegram(f"🎬 Video Selesai ({ukuran_mb:.1f} MB):\n{JUDUL_CERITA}\n\nUnduh di sini: {link_video}")
+        else:
+            kirim_pesan_telegram(f"⚠️ Video selesai ({ukuran_mb:.1f} MB), tapi gagal diunggah ke server: {res_upload.status_code}")
+
