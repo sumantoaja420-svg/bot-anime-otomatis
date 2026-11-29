@@ -23,6 +23,9 @@ SETTING_DURASI = {
     "1_menit":  {"bab": 1, "adegan": 6, "kata": "140-160 kata"},
     "5_menit":  {"bab": 1, "adegan": 12, "kata": "600-700 kata"},
     "25_menit": {"bab": 5, "adegan": 10, "kata": "600-700 kata"},
+    "45_menit": {"bab": 9, "adegan": 10, "kata": "600-700 kata"},
+    "1_jam":    {"bab": 12, "adegan": 10, "kata": "600-700 kata"},
+    "2_jam":    {"bab": 24, "adegan": 10, "kata": "600-700 kata"},
 }
 
 PROFIL_SUARA = {
