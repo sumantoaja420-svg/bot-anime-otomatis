@@ -8,9 +8,9 @@ import requests
 import edge_tts
 from google import genai
 
-GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY") or "").strip()
-TELEGRAM_TOKEN = (os.environ.get("TELEGRAM_TOKEN") or "").strip()
-TELEGRAM_CHAT_ID = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+GEMINI_API_KEY = "".join((os.environ.get("GEMINI_API_KEY") or "").split())
+TELEGRAM_TOKEN = "".join((os.environ.get("TELEGRAM_TOKEN") or "").split())
+TELEGRAM_CHAT_ID = "".join((os.environ.get("TELEGRAM_CHAT_ID") or "").split())
 
 JUDUL_CERITA = (os.environ.get("JUDUL_INPUT") or "Kebangkitan di usia 18 tahun dengan kekuatan tukang sapu yang menghapus para dewa").strip()
 DURASI_PILIHAN = (os.environ.get("DURASI_INPUT") or "30_detik").strip()
@@ -36,12 +36,14 @@ PROFIL_SUARA = {
     "sistem_dewa": {"voice": "id-ID-GadisNeural", "rate": "+16%", "pitch": "-6Hz"}
 }
 
+BASE_TG = "https://" + "api.telegram.org" + "/bot" + TELEGRAM_TOKEN
+
 def kirim_pesan_telegram(teks):
-    url = f"https://telegram.org{TELEGRAM_TOKEN}/sendMessage"
+    url = BASE_TG + "/sendMessage"
     requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": teks})
 
 def kirim_video_telegram(file_path, caption):
-    url = f"https://telegram.org{TELEGRAM_TOKEN}/sendVideo"
+    url = BASE_TG + "/sendVideo"
     with open(file_path, "rb") as video_file:
         requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption}, files={"video": video_file})
 
@@ -88,7 +90,8 @@ def buat_naskah_bab(judul, sinopsis, nomor_bab, total_bab, ringkasan_sebelumnya,
 def unduh_satu_gambar(args):
     prompt_gambar, karakter_tetap, nama_file = args
     prompt_lengkap = f"{karakter_tetap}, {prompt_gambar}, high quality anime key visual, vertical 9:16, no text, no watermark"
-    url = f"https://pollinations.ai{urllib.parse.quote(prompt_lengkap)}?width=720&height=1280&nologo=true&model=turbo"
+    encoded = urllib.parse.quote(prompt_lengkap)
+    url = "https://" + "image.pollinations.ai" + "/prompt/" + encoded + "?width=720&height=1280&nologo=true&model=turbo"
     for _ in range(3):
         try:
             r = requests.get(url, timeout=15)
@@ -175,13 +178,12 @@ async def proses_utama():
     if ukuran_mb < 48:
         kirim_video_telegram(output_final, f"🎬 Video Anime Selesai ({DURASI_PILIHAN}): {JUDUL_CERITA}")
     else:
-        server_res = requests.get("https://gofile.io").json()
+        url_srv = "https://" + "api.gofile.io" + "/servers"
+        server_res = requests.get(url_srv).json()
         server_name = server_res["data"]["servers"]["name"]
+        url_up = "https://" + server_name + ".gofile.io/contents/uploadfile"
         with open(output_final, "rb") as f_up:
-            upload_res = requests.post(
-                f"https://{server_name}.gofile.io/contents/uploadfile",
-                files={"file": f_up}
-            ).json()
+            upload_res = requests.post(url_up, files={"file": f_up}).json()
         link_download = upload_res["data"]["downloadPage"]
         kirim_pesan_telegram(f"✅ Video Panjang Selesai ({DURASI_PILIHAN} | {ukuran_mb:.1f} MB)!\n\nJudul: {JUDUL_CERITA}\n📥 Link Download:\n{link_download}")
 
